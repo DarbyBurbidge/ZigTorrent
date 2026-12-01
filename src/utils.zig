@@ -49,17 +49,24 @@ pub fn arr_len(slice: []u8) u64 {
     return len;
 }
 
-// util for checking if string [read: url] contains 'http'
-// specific version of sub_str
-pub fn containsHttp(url: []const u8) bool {
-    const http = "http";
-    if (url.len < http.len) {
-        return false;
-    }
-    for (0..http.len) |i| {
-        if (http[i] != url[i]) {
-            return false;
-        }
-    }
-    return true;
+const posix = std.posix;
+pub fn tcpConnectToAddress(io: std.Io, address: std.Io.net.IpAddress) !std.Io.net.Stream {
+    const duration = std.Io.Clock.Duration{
+        .clock = .boot,
+        .raw = std.Io.Duration{
+            .nanoseconds = 2 * std.time.ns_per_s,
+        },
+    };
+    var sock_stream = try address.connect(io, .{
+        .mode = .stream,
+        .protocol = .tcp,
+        .timeout = std.Io.Timeout{
+            .duration = duration,
+        },
+    });
+    std.debug.print("here\n", .{});
+    errdefer sock_stream.close(io);
+
+    return sock_stream;
 }
+

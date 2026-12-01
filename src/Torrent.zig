@@ -1,7 +1,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-const Bencode = @import("./Bencode.zig");
+const Bencode = @import("bencode");
 const utils = @import("./utils.zig");
 const consts = @import("./consts.zig");
 const includes = utils.includes_substr;
@@ -21,10 +21,10 @@ pub const TorrentFile = struct {
 };
 
 pub fn parseTorrentFile(buf: []u8, allocator: std.mem.Allocator) !TorrentFile {
-    var announce = std.ArrayList([]const u8).init(allocator);
+    var announce: std.ArrayList([]const u8) = .empty;
     var comment: []u8 = undefined;
     var creation_date: u64 = undefined;
-    var info_hash = [_]u8{0} ** HASH_LEN;
+    var info_hash = [_]u8{0}**HASH_LEN;
     var length: u64 = undefined;
     var name: []u8 = undefined;
     var piece_length: u64 = undefined;
@@ -33,11 +33,11 @@ pub fn parseTorrentFile(buf: []u8, allocator: std.mem.Allocator) !TorrentFile {
 
     const tree = try Bencode.ValueTree.parse(&p_buf, allocator);
     if (Bencode.mapLookup(tree.root.Map, "announce")) |t_announce| {
-        try announce.append(t_announce.String[0..]);
+        try announce.append(allocator, t_announce.String[0..]);
         if (Bencode.mapLookup(tree.root.Map, "announce-list")) |t_announce_list| {
             for (t_announce_list.Array.items) |item| {
                 for (item.Array.items) |entry| {
-                    try announce.append(entry.String[0..]);
+                    try announce.append(allocator, entry.String[0..]);
                 }
             }
         }
@@ -50,8 +50,8 @@ pub fn parseTorrentFile(buf: []u8, allocator: std.mem.Allocator) !TorrentFile {
         creation_date = @intCast(t_date.Integer);
     }
     if (Bencode.mapLookup(tree.root.Map, "info")) |t_info| {
-        var t_info_str = [_]u8{0} ** MAX_FILE_SIZE;
-        var stream = std.io.fixedBufferStream(&t_info_str);
+        var t_info_str: []u8 = .{0}**MAX_FILE_SIZE;
+        var stream = std.Io.Writer.fixed(&t_info_str);
         var s_substr = "4:info".*;
         var e_substr = "8:url-list".*;
         const s_idx = includes(buf, &s_substr) + s_substr.len;
