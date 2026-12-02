@@ -3,8 +3,8 @@ const std = @import("std");
 allocator: std.mem.Allocator,
 field: []u8,
 
-pub fn init(allocator: std.mem.Allocator, file_size: u32) !@This() {
-    const b_field = try allocator.alloc(u8, file_size / 8);
+pub fn init(allocator: std.mem.Allocator, num_pieces: u64) !@This() {
+    const b_field = try allocator.alloc(u8, @divCeil(num_pieces, 8));
     @memset(b_field, 0);
     return @This(){
         .allocator = allocator,
@@ -36,16 +36,7 @@ pub fn setPiece(self: *@This(), index: u64) void {
 }
 
 pub fn print(self: @This()) void {
-    for (self.field) |u_byte| {
-        var bit_count: u8 = 0;
-        for (0..8) |i| {
-            if (u_byte >> @intCast(i) & 1 == 1) {
-                bit_count += 1;
-            }
-        }
-        std.debug.print("{}", .{ bit_count });
-    }
-    std.debug.print("\n", .{});
+    std.debug.print("0x{x}\n", .{self.field});
 }
 
 pub fn is_complete(self: @This()) bool {

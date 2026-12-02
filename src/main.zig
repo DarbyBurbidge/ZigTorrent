@@ -51,7 +51,7 @@ pub fn main(init: std.process.Init) !void {
             const t_file = try TorrentFile.init(allocator, t_buf[0..]);
 
             // create DataFile
-            const d_file = try DataFile.init(io, allocator, t_file.name, f_dirname[0..]); 
+            const d_file = try DataFile.init(io, allocator, t_file.name, f_dirname[0..], t_file.pieces, t_file.piece_length); 
 
             // create FileManager
             var f_mgr = FileManager{
