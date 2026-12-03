@@ -15,7 +15,7 @@ allocator: std.mem.Allocator,
 
 peer_id: [HASH_LEN]u8,
 t_file: TorrentFile,
-d_file: DataFile,
+d_files: std.ArrayList(DataFile) = .empty,
 peer_list: std.ArrayList(Peer) = .empty,
 active_peer_list: std.ArrayList(Peer) = .empty,
 
@@ -23,11 +23,18 @@ pub fn print(self: @This()) void {
     std.debug.print("File Manager:\n", .{});
     std.debug.print("\tPeer Id: {s}\n", .{self.peer_id});
     self.t_file.print();
-    self.d_file.print();
+    for (self.d_files.items) |d_file| {
+        d_file.print();
+    }
 }
 
 pub fn is_complete(self: @This()) bool {
-    return self.d_file.is_complete();
+    for (self.d_files.items) |d_file| {
+        if (!d_file.is_complete()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 pub fn generate_peer_id(io: std.Io) ![HASH_LEN]u8 {
@@ -52,7 +59,7 @@ pub fn beginTorrent(self: *@This()) !void {
             u_announce,
             self.peer_id,
             self.t_file.info_hash,
-            self.t_file.length
+            self.t_file.total_length
         ) catch continue;
         try responses.append(self.allocator, tracker_response);
     }

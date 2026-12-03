@@ -50,8 +50,12 @@ pub fn main(init: std.process.Init) !void {
             );
             const t_file = try TorrentFile.init(allocator, t_buf[0..]);
 
-            // create DataFile
-            const d_file = try DataFile.init(io, allocator, t_file.name, f_dirname[0..], t_file.pieces, t_file.piece_length); 
+            // create DataFiles
+            var d_files: std.ArrayList(DataFile) = .empty;
+            for (t_file.files.items) |u_file| {
+                const d_file = try DataFile.init(io, allocator, f_dirname[0..], u_file, t_file.pieces, t_file.piece_length); 
+                try d_files.append(allocator, d_file);
+            }
 
             // create FileManager
             var f_mgr = FileManager{
@@ -59,7 +63,7 @@ pub fn main(init: std.process.Init) !void {
                 .allocator = allocator,
                 .peer_id = try FileManager.generate_peer_id(io),
                 .t_file = t_file,
-                .d_file = d_file,
+                .d_files = d_files,
             };
             f_mgr.print();
             try managed_files.append(allocator, f_mgr);

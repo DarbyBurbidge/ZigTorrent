@@ -4,8 +4,11 @@ const assert = std.debug.assert;
 const bencode = @import("bencode");
 const utils = @import("./utils.zig");
 const consts = @import("./consts.zig");
+const structs = @import("./structs.zig");
 const includes = utils.includes_substr;
 const array_len = utils.arr_len;
+const FileInfo = structs.FileInfo;
+const ByteSegment = structs.ByteSegment;
 const MAX_FILE_SIZE = consts.MAX_FILE_SIZE;
 const HASH_LEN = consts.HASH_LEN;
 
@@ -15,25 +18,18 @@ announce: std.ArrayList([]const u8),
 comment: []u8,
 creation_date: u64,
 info_hash: [HASH_LEN]u8,
-files: std.ArrayList(InfoFile),
-length: u64,
-name: []u8,
+files: std.ArrayList(FileInfo),
+total_length: u64,
 piece_length: u64,
 pieces: [][HASH_LEN]u8,
-
-const InfoFile = struct {
-    path: []u8,
-    length: u64,
-};
 
 pub fn init(allocator: std.mem.Allocator, f_buf: []u8) !@This() {
     var announce: std.ArrayList([]const u8) = .empty;
     var comment: []u8 = undefined;
     var creation_date: u64 = undefined;
     var info_hash: [HASH_LEN]u8 = @splat(0);
-    var files: std.ArrayList(InfoFile) = .empty;
-    var length: u64 = 0;
-    var name: []u8 = undefined;
+    var files: std.ArrayList(FileInfo) = .empty;
+    var total_length: u64 = 0;
     var piece_length: u64 = undefined;
     var pieces: [][HASH_LEN]u8 = undefined;
     // allocation
@@ -75,34 +71,49 @@ pub fn init(allocator: std.mem.Allocator, f_buf: []u8) !@This() {
             std.crypto.hash.Sha1.hash(t_info_str[0..write_len], &info_hash, .{});
         }
         if (bencode.mapLookup(t_info.Map, "files")) |info_files| {
+            var file_start_byte: u64 = 0;
             for (info_files.Array.items) |file| {
-                var ifile = InfoFile{
-                    .path = undefined,
-                    .length = 0,
+                var ifile = FileInfo{
+                    .path = .empty,
+                    .byte_segment = ByteSegment{
+                        .start_index = file_start_byte,
+                        .end_index = 0,
+                    },
                 };
                 if (bencode.mapLookup(file.Map, "path")) |file_path| {
-                    ifile.path = try allocator.alloc(u8, consts.MAX_PATH);
-                    @memset(ifile.path, 0);
-                    var path_idx: u32 = 0;
+                    if (bencode.mapLookup(t_info.Map, "name")) |path_origin| {
+                        try ifile.path.append(allocator, try allocator.dupe(u8, path_origin.String));
+                    }
                     for (file_path.Array.items) |path_segment| {
-                        std.mem.copyForwards(u8, ifile.path[path_idx..], path_segment.String);
-                        path_idx += @intCast(path_segment.String.len);
+                        try ifile.path.append(allocator, try allocator.dupe(u8, path_segment.String));
                     }
                 }
                 if (bencode.mapLookup(file.Map, "length")) |file_length| {
                     //std.debug.print("{d}\n", .{file_length.Integer});
-                    ifile.length = @intCast(file_length.Integer);
-                    length += @intCast(file_length.Integer);
+                    ifile.byte_segment.end_index = file_start_byte + @as(u64, @intCast(file_length.Integer));
+                    file_start_byte += @intCast(file_length.Integer);
+                    total_length += @intCast(file_length.Integer);
                 }
-                if (!std.mem.allEqual(u8, ifile.path, 0) and ifile.length != 0) {
+                if (ifile.path.items.len != 0 and ifile.byte_segment.end_index != 0) {
                     try files.append(allocator, ifile);
                 }
             }
         } else if (bencode.mapLookup(t_info.Map, "length")) |info_length| {
-            length = @intCast(info_length.Integer);
-        }
-        if (bencode.mapLookup(t_info.Map, "name")) |info_name| {
-            name = try allocator.dupe(u8, info_name.String[0..]);
+            var ifile = FileInfo{
+                .path = .empty,
+                .byte_segment = ByteSegment{
+                    .start_index = 0,
+                    .end_index = 0,
+                },
+            };
+            if (bencode.mapLookup(t_info.Map, "name")) |info_name| {
+                try ifile.path.append(allocator, try allocator.dupe(u8, info_name.String[0..]));
+            }
+            ifile.byte_segment.end_index = @intCast(info_length.Integer);
+            total_length += @intCast(info_length.Integer);
+            if (ifile.path.items.len != 0 and ifile.byte_segment.end_index != 0) {
+                try files.append(allocator, ifile);
+            }
         }
         if (bencode.mapLookup(t_info.Map, "piece length")) |info_p_length| {
             piece_length = @intCast(info_p_length.Integer);
@@ -125,8 +136,7 @@ pub fn init(allocator: std.mem.Allocator, f_buf: []u8) !@This() {
         .creation_date = creation_date,
         .info_hash = info_hash,
         .files = files,
-        .length = length,
-        .name = name[0..],
+        .total_length = total_length,
         .piece_length = piece_length,
         .pieces = pieces[0..][0..],
     };
@@ -149,8 +159,16 @@ pub fn print(self: *const @This()) void {
     }
     std.debug.print("\n\tCreation Date: {d}\n\tInfo Hash: {x}\n\tFiles:\n", .{self.creation_date, self.info_hash});
     for (self.files.items) |u_file| {
-        std.debug.print("\t\tPath: {s}, Length: {d}\n", .{u_file.path, u_file.length});
+        var buf: [std.fs.max_path_bytes]u8 = undefined;
+        var fba = std.heap.FixedBufferAllocator.init(&buf);
+        const allocator = fba.allocator();
+
+        const path = std.fs.path.join(allocator, u_file.path.items) catch |err| {
+            std.debug.print("{}\n", .{err});
+            return;
+        };
+        std.debug.print("\t\tPath: {s}\n\t\tLength: {d}\n", .{path, u_file.byte_segment.end_index - u_file.byte_segment.start_index});
     }
 
-    std.debug.print("\tLength: {d}\n\tName: {s}\n\tPiece Length: {d}\n", .{ self.length, self.name, self.piece_length}); 
+    std.debug.print("\tLength: {d}\n\tPiece Length: {d}\n", .{ self.total_length, self.piece_length}); 
 }

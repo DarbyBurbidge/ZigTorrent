@@ -2,33 +2,42 @@ const std = @import("std");
 
 const BitField = @import("BitField.zig");
 const consts = @import("./consts.zig");
+const structs = @import("./structs.zig");
+const FileInfo = structs.FileInfo;
 const MAX_FILE_SIZE = consts.MAX_FILE_SIZE;
 const HASH_LEN = consts.HASH_LEN;
 
 allocator: std.mem.Allocator,
-name: []u8,
-path: []u8,
+file_info: FileInfo,
+//byte_segment: ByteSegment,
 bitfield: BitField,
 
-pub fn init(io: std.Io, allocator: std.mem.Allocator, name: []u8, path: []u8, pieces: [][HASH_LEN]u8, piece_length: u64) !@This() {
+pub fn init(io: std.Io, allocator: std.mem.Allocator, path_root: []u8, file_info: FileInfo, pieces: [][HASH_LEN]u8, piece_length: u64) !@This() {
     return @This(){
         .allocator = allocator,
-        .name = name,
-        .path = path,
-        .bitfield = try build_bitfield_from_file(io, allocator, name, path, pieces, piece_length),
+        .file_info = file_info,
+        .bitfield = try build_bitfield_from_file(io, allocator, path_root, file_info, pieces, piece_length),
     };
 }
 
-pub fn build_bitfield_from_file(io: std.Io, allocator: std.mem.Allocator, name: []u8, path: []u8, pieces: [][HASH_LEN]u8, piece_length: u64) !BitField {
+pub fn build_bitfield_from_file(io: std.Io, allocator: std.mem.Allocator, path_root: []u8, file_info: FileInfo, pieces: [][HASH_LEN]u8, piece_length: u64) !BitField {
     var bitfield = try BitField.init(allocator, pieces.len);
-    var data_file_dir: std.Io.Dir = try std.Io.Dir.cwd().openDir(
+    var dir_path: std.ArrayList(u8) = .empty;
+    try dir_path.appendSlice(allocator, path_root);
+    for (0..file_info.path.items.len - 1) |i| {
+        try dir_path.appendSlice(allocator, std.fs.path.sep_str);
+        try dir_path.appendSlice(allocator, file_info.path.items[i]);
+    }
+    defer dir_path.deinit(allocator);
+    var data_file_dir: std.Io.Dir = try std.Io.Dir.cwd().createDirPathOpen(
         io,
-        path,
-        .{ .iterate = true }
+        dir_path.items,
+        .{}
     );
+    std.debug.print("Path Created", .{});
     var d_file_open = try data_file_dir.createFile(
         io,
-        name,
+        file_info.path.items[file_info.path.items.len - 1],
         .{
             .read = true,
             .truncate = false
@@ -66,7 +75,15 @@ pub fn deinit(self: *@This()) void {
 }
 
 pub fn print(self: @This()) void {
-    std.debug.print("Data File Details:\n\tName: {s}\n\tPath: {s}\n", .{self.name, self.path});
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const allocator = fba.allocator();
+
+    const path = std.fs.path.join(allocator, self.file_info.path.items) catch |err| {
+        std.debug.print("{}\n", .{err});
+        return;
+    };
+    std.debug.print("Data File Details:\n\tName: {s}\n\tPath: {s}\n", .{self.file_info.path.items[self.file_info.path.items.len - 1], path});
 }
 
 pub fn is_complete(self: @This()) bool {
