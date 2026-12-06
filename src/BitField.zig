@@ -35,8 +35,8 @@ pub fn setPiece(self: *@This(), index: u64) void {
     self.field[byte_index] |= @as(u8, @intCast(1)) << @intCast(7 - offset);
 }
 
-pub fn print(self: @This()) void {
-    std.debug.print("0x{x}\n", .{self.field});
+pub fn format(self: @This(), writer: *std.Io.Writer) !void {
+    try writer.print("0x{x}", .{self.field});
 }
 
 pub fn is_complete(self: @This()) bool {

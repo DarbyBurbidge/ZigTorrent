@@ -32,15 +32,15 @@ pub fn main(init: std.process.Init) !void {
     var dir_iter = dir.iterate();
     var i: usize = 1;
     while (try dir_iter.next(io)) |contents| {
-        std.debug.print("cwd contents: {s}\n", .{ contents.name });
+        std.log.info("cwd contents: {s}", .{ contents.name });
     }
 
     var torrents_dir: std.Io.Dir = try std.Io.Dir.cwd().openDir(io, t_dirname[0..], .{ .iterate = true });
     var t_iter = torrents_dir.iterate();
-    std.debug.print("Contents of '/torrents':\n", .{});
+    std.log.info("Contents of '/torrents':", .{});
     while (try t_iter.next(io)) |u_entry| : (i += 1) {
         if (u_entry.kind == .file and std.mem.endsWith(u8, u_entry.name, ".torrent")) {
-            std.debug.print("{d}.\t{s}\n", .{ i, u_entry.name });
+            std.log.info("{d}.\t{s}", .{ i, u_entry.name });
             // create TorrentFile
             const t_buf = try torrents_dir.readFileAlloc(
                 io,
@@ -58,18 +58,18 @@ pub fn main(init: std.process.Init) !void {
             }
 
             // create FileManager
-            var f_mgr = FileManager{
+            const f_mgr = FileManager{
                 .io = io,
                 .allocator = allocator,
                 .peer_id = try FileManager.generate_peer_id(io),
                 .t_file = t_file,
                 .d_files = d_files,
             };
-            f_mgr.print();
+            std.log.debug("\n{f}", .{f_mgr});
             try managed_files.append(allocator, f_mgr);
         }
     }
-    std.debug.print("Loaded Torrent Files: {d}\n", .{managed_files.items.len});
+    std.log.info("Loaded Torrent Files: {d}", .{managed_files.items.len});
     var index: u32 = 0;
     // while (true)
     {
@@ -77,7 +77,9 @@ pub fn main(init: std.process.Init) !void {
         var f_mgr = managed_files.items[index];
         
         if (f_mgr.get_peer_count() == 0) {
-            try f_mgr.beginTorrent();
+            f_mgr.beginTorrent() catch |err| {
+                std.log.err("{}", .{err});
+            };
         }
 
 

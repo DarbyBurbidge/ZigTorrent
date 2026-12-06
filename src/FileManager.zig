@@ -19,12 +19,12 @@ d_files: std.ArrayList(DataFile) = .empty,
 peer_list: std.ArrayList(Peer) = .empty,
 active_peer_list: std.ArrayList(Peer) = .empty,
 
-pub fn print(self: @This()) void {
-    std.debug.print("File Manager:\n", .{});
-    std.debug.print("\tPeer Id: {s}\n", .{self.peer_id});
-    self.t_file.print();
+pub fn format(self: @This(), writer: *std.Io.Writer) !void {
+    try writer.print("File Manager:\n", .{});
+    try writer.print("\tPeer Id: {x}\n", .{self.peer_id});
+    try writer.print("{f}", .{self.t_file}); 
     for (self.d_files.items) |d_file| {
-        d_file.print();
+        try writer.print("{f}", .{d_file});
     }
 }
 
@@ -60,17 +60,18 @@ pub fn beginTorrent(self: *@This()) !void {
             self.peer_id,
             self.t_file.info_hash,
             self.t_file.total_length
-        ) catch continue;
+        ) catch |err| {
+            std.log.err("Error Contacting Tracker: {}", .{err});
+            continue;
+        };
         try responses.append(self.allocator, tracker_response);
     }
-    std.debug.print("Responses:\n", .{});
+    std.log.debug("Responses:", .{});
     for (responses.items) |u_response| {
-        if (u_response.peers.items.len > 0) {
-            std.debug.print("\tInterval: {d}, Peers: {d}", .{ u_response.interval, u_response.peers.items.len });
-        } else {
-            std.debug.print("No Peers Found\n", .{});
-        }
-    }
+        std.log.debug("\tInterval: {d}, Peers: {d}", .{ u_response.interval, u_response.peers.items.len });
+    } else {
+        std.log.warn("No Peers Found\n", .{});
+    } 
 }
 
 pub fn get_peer_count(self: @This()) usize {

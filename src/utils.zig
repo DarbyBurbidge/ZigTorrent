@@ -64,7 +64,6 @@ pub fn tcpConnectToAddress(io: std.Io, address: std.Io.net.IpAddress) !std.Io.ne
             .duration = duration,
         },
     });
-    std.debug.print("here\n", .{});
     errdefer sock_stream.close(io);
 
     return sock_stream;

@@ -34,7 +34,6 @@ pub fn build_bitfield_from_file(io: std.Io, allocator: std.mem.Allocator, path_r
         dir_path.items,
         .{}
     );
-    std.debug.print("Path Created", .{});
     var d_file_open = try data_file_dir.createFile(
         io,
         file_info.path.items[file_info.path.items.len - 1],
@@ -65,7 +64,6 @@ pub fn build_bitfield_from_file(io: std.Io, allocator: std.mem.Allocator, path_r
             }
         }
     }
-    bitfield.print();
     return bitfield;
 }
 
@@ -74,16 +72,17 @@ pub fn deinit(self: *@This()) void {
     self.* = undefined;
 }
 
-pub fn print(self: @This()) void {
+pub fn format(self: @This(), writer: *std.Io.Writer) !void {
     var buf: [std.fs.max_path_bytes]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&buf);
     const allocator = fba.allocator();
 
     const path = std.fs.path.join(allocator, self.file_info.path.items) catch |err| {
-        std.debug.print("{}\n", .{err});
+        std.log.err("{}", .{err});
         return;
     };
-    std.debug.print("Data File Details:\n\tName: {s}\n\tPath: {s}\n", .{self.file_info.path.items[self.file_info.path.items.len - 1], path});
+    try writer.print("Data File Details:\n\tName: {s}\n\tPath: {s}", .{self.file_info.path.items[self.file_info.path.items.len - 1], path});
+
 }
 
 pub fn is_complete(self: @This()) bool {

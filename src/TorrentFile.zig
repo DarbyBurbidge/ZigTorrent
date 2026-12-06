@@ -38,19 +38,15 @@ pub fn init(allocator: std.mem.Allocator, f_buf: []u8) !@This() {
     defer tree.deinit();
     if (bencode.mapLookup(tree.root.Map, "announce")) |t_announce| {
         try announce.append(allocator, try allocator.dupe(u8, t_announce.String[0..]));
-        //std.debug.print("Announce: {s}\n", .{t_announce.String});
         if (bencode.mapLookup(tree.root.Map, "announce-list")) |t_announce_list| {
             for (t_announce_list.Array.items) |item| {
                 for (item.Array.items) |entry| {
-                    //std.debug.print("Announce: {s}\n", .{entry.String[0..]});
                     try announce.append(allocator, try allocator.dupe(u8, entry.String[0..]));
-                    //std.debug.print("Announce: {any}\n", .{announce});
                 }
             }
         }
     }
     if (bencode.mapLookup(tree.root.Map, "comment")) |t_comment| {
-        //std.debug.print("comment: {s}\n", .{t_comment.String});
         comment = try allocator.dupe(u8, t_comment.String[0..]);
     }
     if (bencode.mapLookup(tree.root.Map, "creation date")) |t_date| {
@@ -89,7 +85,6 @@ pub fn init(allocator: std.mem.Allocator, f_buf: []u8) !@This() {
                     }
                 }
                 if (bencode.mapLookup(file.Map, "length")) |file_length| {
-                    //std.debug.print("{d}\n", .{file_length.Integer});
                     ifile.byte_segment.end_index = file_start_byte + @as(u64, @intCast(file_length.Integer));
                     file_start_byte += @intCast(file_length.Integer);
                     total_length += @intCast(file_length.Integer);
@@ -147,28 +142,28 @@ pub fn deinit(self: *@This()) void {
     self.* = undefined;
 }
 
-pub fn print(self: *const @This()) void {
-    std.debug.print("Torrent File Details:\n\tAnnounce:", .{});
+pub fn format(self: @This(), writer: *std.Io.Writer) !void {
+    try writer.print("Torrent File Details:\n\tAnnounce:", .{});
     for (self.announce.items) |u_announce| {
         if (self.announce.items.len > 1) {
-            std.debug.print("\n\t\t", .{}); 
+            try writer.print("\n\t\t", .{}); 
         } else {
-            std.debug.print(" ", .{}); 
+            try writer.print(" ", .{}); 
         }
-        std.debug.print("{s}", .{u_announce});
+        try writer.print("{s}", .{u_announce});
     }
-    std.debug.print("\n\tCreation Date: {d}\n\tInfo Hash: {x}\n\tFiles:\n", .{self.creation_date, self.info_hash});
+    try writer.print("\n\tCreation Date: {d}\n\tInfo Hash: {x}\n\tFiles:\n", .{self.creation_date, self.info_hash});
     for (self.files.items) |u_file| {
         var buf: [std.fs.max_path_bytes]u8 = undefined;
         var fba = std.heap.FixedBufferAllocator.init(&buf);
         const allocator = fba.allocator();
 
         const path = std.fs.path.join(allocator, u_file.path.items) catch |err| {
-            std.debug.print("{}\n", .{err});
+            try writer.print("{}\n", .{err});
             return;
         };
-        std.debug.print("\t\tPath: {s}\n\t\tLength: {d}\n", .{path, u_file.byte_segment.end_index - u_file.byte_segment.start_index});
+        try writer.print("\t\tPath: {s}\n\t\tLength: {d}\n", .{path, u_file.byte_segment.end_index - u_file.byte_segment.start_index});
     }
 
-    std.debug.print("\tLength: {d}\n\tPiece Length: {d}\n", .{ self.total_length, self.piece_length}); 
+    try writer.print("\tLength: {d}\n\tPiece Length: {d}\n", .{ self.total_length, self.piece_length}); 
 }
