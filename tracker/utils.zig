@@ -47,7 +47,7 @@ pub fn resolve_addr_from_uri(io: std.Io, uri: std.Uri) !std.Io.net.IpAddress {
     const host_str = try host_comp.toRaw(&host_buf);
     const hostname = try std.Io.net.HostName.init(host_str);
     const port = uri.port orelse 80; // default to http
-    std.debug.print("Host: {s}, Port: {d}\n", .{ hostname.bytes, port });
+    std.log.debug("Host: {s}, Port: {d}", .{ hostname.bytes, port });
     var results_buf: [16]std.Io.net.HostName.LookupResult = undefined;
     var resolved: std.Io.Queue(std.Io.net.HostName.LookupResult) = .init(&results_buf);
     try std.Io.net.HostName.lookup(hostname, io, &resolved, .{ .port = port });
@@ -55,7 +55,7 @@ pub fn resolve_addr_from_uri(io: std.Io, uri: std.Uri) !std.Io.net.IpAddress {
     while (true) {
         const item = resolved.getOne(io) catch |err| switch (err) {
             error.Closed => {
-                std.debug.print("{}\n", .{err});
+                std.log.err("{}", .{err});
                 break;
             },
             else => return err
@@ -65,7 +65,7 @@ pub fn resolve_addr_from_uri(io: std.Io, uri: std.Uri) !std.Io.net.IpAddress {
                 if (addr.eql(&(try std.Io.net.IpAddress.parse("127.0.0.1", port)))) {
                     continue;
                 }
-                std.debug.print("Resolved IP Address: {f}\n", .{addr});
+                std.log.info("Resolved IP Address: {f}", .{addr});
                 return addr;
             },
             else => {},

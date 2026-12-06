@@ -3,7 +3,6 @@ const net = std.net;
 const os = std.os.linux;
 const StreamServer = net.StreamServer;
 const Address = net.Address;
-const print = std.debug.print;
 
 const utils = @import("utils.zig");
 const consts = @import("consts.zig");
@@ -27,7 +26,7 @@ const stdout = std.io.getStdOut();
 
 pub fn contactTracker(allocator: std.mem.Allocator, io: std.Io, tracker_uri: []const u8, peer_id: [HASH_LEN]u8, info_hash: [HASH_LEN]u8, length: u64) !TrackerResponse {
         if (containsHTTP(tracker_uri)) {
-            std.debug.print("Contacting Tracker via HTTP\n", .{});
+            std.log.info("Contacting Tracker via HTTP", .{});
             return contactTrackerHTTP(
                 allocator,
                 io,
@@ -38,7 +37,7 @@ pub fn contactTracker(allocator: std.mem.Allocator, io: std.Io, tracker_uri: []c
             );
         }
         if (containsUDP(tracker_uri)) {
-            std.debug.print("Contacting Tracker via UDP\n", .{});
+            std.log.info("Contacting Tracker via UDP", .{});
             return contactTrackerUDP(
                 allocator,
                 io,
@@ -52,7 +51,7 @@ pub fn contactTracker(allocator: std.mem.Allocator, io: std.Io, tracker_uri: []c
             );
         }
         if (containsWSS(tracker_uri)) {
-            std.debug.print("Contacting Tracker via WSS\n", .{});
+            std.log.info("Contacting Tracker via WSS", .{});
             return contactTrackerWSS(
                 allocator,
                 io,
@@ -69,19 +68,19 @@ pub fn contactTrackerHTTP(allocator: std.mem.Allocator, io: std.Io, url: []const
     var encoded_hash: [100]u8 = @splat(0);
     var hash_writer = std.Io.Writer.fixed(&encoded_hash);
     std.Uri.Component.percentEncode(&hash_writer, &info_hash, isValid) catch |err| {
-        print("{}\n", .{err});
+        std.log.err("{}", .{err});
     };
     const h_encode_s: u64 = arr_len(&encoded_hash);
     var encoded_id: [100]u8 = @splat(0);
     var id_writer = std.Io.Writer.fixed(&encoded_id);
     std.Uri.Component.percentEncode(&id_writer, &peer_id, isValid) catch |err| {
-        print("{}\n", .{err});
+        std.log.err("{}", .{err});
     };
     const id_encode_s: u64 = arr_len(&encoded_id);
     const port: u64 = 6881;
     const request = try http.createRequestSlice(allocator, url, .{ .info_hash = encoded_hash[0..h_encode_s], .peer_id = encoded_id[0..id_encode_s], .port = port, .uploaded = 0, .downloaded = 0, .compact = 1, .left = length });
     defer allocator.free(request);
-    print("Contacting Url: {s}\n", .{request});
+    std.log.debug("Contacting Url: {s}", .{request});
 
     _ = try std.Uri.parse(request);
     var client = std.http.Client{ .allocator = allocator, .io = io };
@@ -99,30 +98,30 @@ pub fn contactTrackerHTTP(allocator: std.mem.Allocator, io: std.Io, url: []const
         if (peer_idx > 0) {
             return try http.buildResponseStruct(allocator, written);
         }
-        std.debug.print("{s}\n", .{written});
+        std.log.debug("{s}", .{written});
     } else {
-        std.debug.print("Request failed: {?s}\n", .{response.status.phrase()});
-        print("Error: CouldNotContactTracker\n", .{});
+        std.log.err("Request failed: {?s}", .{response.status.phrase()});
         return error.CouldNotContactTracker;
     }
-    print("Error: TrackerResponseContainedNoPeers\n", .{});
     return error.TrackerResponseContainedNoPeers;
 }
 
 pub fn contactTrackerUDP(allocator: std.mem.Allocator, io: std.Io, url: []const u8, peer_id: [HASH_LEN]u8, info_hash: [HASH_LEN]u8, downloaded: u64, left: u64, uploaded: u64, listen_port: u16) !TrackerResponse {
-    std.debug.print("UDP Uri: {s}\n", .{url});
+    std.log.debug("UDP Uri: {s}", .{url});
     const uri = try std.Uri.parse(url);
-    const addr = try resolve_addr_from_uri(io, uri);
+    const addr = try utils.resolve_addr_from_uri(io, uri);
     const local_addr = try std.Io.net.IpAddress.parse("0.0.0.0", 0);
     var socket = try local_addr.bind(io, .{ .mode = .dgram });
     defer socket.close(io);
-    std.debug.print("Socket Bound for DGRAM\n", .{});
+    std.log.info("Socket Bound for DGRAM", .{});
 
     // connect
-    std.debug.print("Attempting Connect to Address: {}\n", .{addr});
+    std.log.debug("Connecting to Address: {}", .{addr});
     var k: u32 = 1;
     var connection_state: udp.ConnectionState = .connect;
     var connection_id: u64 = 0;
+    // TODO: Timeout escalation currently not implemented exits w/ error NotWaitingForX instead
+    // waiting on async for slow connection culling
     while (k < 8) {
         const timeout_s: u32 = 15 * std.math.pow(u32, 2, k);
         const timeout: std.Io.Timeout = .{
@@ -136,24 +135,24 @@ pub fn contactTrackerUDP(allocator: std.mem.Allocator, io: std.Io, url: []const 
             .connect => {
                 const connect_struct = udp.create_connect_request(io);
                 socket.sendTimeout(io, &addr, &std.mem.toBytes(connect_struct), timeout) catch |err| {
-                    std.debug.print("Error Sending Connect Request:\n{}\n", .{err});
+                    std.log.err("Error Sending Connect Request: {}", .{err});
                     k += 1;
                     continue;
                 };
-                std.debug.print("Connection Message Sent\n", .{});
+                std.log.info("Connection Message Sent", .{});
                 const connect_response_msg = socket.receiveTimeout(io, &response_buf, timeout) catch |err| {
-                    std.debug.print("Error Receiving Connect Response:\n{}\n", .{err});
+                    std.log.err("Error Receiving Connect Response: {}", .{err});
                     k += 1;
                     return error.NotWaitingForConnect;
                 };
-                std.debug.print("Connection Response Received\n", .{});
+                std.log.info("Connection Response Received", .{});
                 const connect_response = udp.parse_connect_response(connect_response_msg);
-                std.debug.print("got {d} bytes:\n\tAction: {d}\n\tTransaction ID: {d}\n\tConnection ID: {d}\n", .{ connect_response_msg.data.len, connect_response.action, connect_response.transaction_id, connect_response.connection_id });
+                std.log.debug("got {d} bytes:\n\tAction: {d}\n\tTransaction ID: {d}\n\tConnection ID: {d}\n", .{ connect_response_msg.data.len, connect_response.action, connect_response.transaction_id, connect_response.connection_id });
                 connection_id = connect_response.connection_id;
                 connection_state = .announce;
+                continue;
             },
             .announce => {
-                std.debug.print("left: {d}\n", .{left});
                 const announce_request = udp.create_announce_request(
                     io,
                     connection_id,
@@ -164,25 +163,25 @@ pub fn contactTrackerUDP(allocator: std.mem.Allocator, io: std.Io, url: []const 
                     uploaded,
                     listen_port
                 );
-                std.debug.print("Announce: {any}\n", .{announce_request});
+                std.log.debug("Announce: {any}", .{announce_request});
                 socket.sendTimeout(io, &addr, &std.mem.toBytes(announce_request), timeout) catch |err| {
-                    std.debug.print("Error Sending Announce Request:\n{}\n", .{err});
+                    std.log.err("Error Sending Announce Request:\n{}", .{err});
                     k += 1;
                     continue;
                 };
-                std.debug.print("Announce Message Sent\n", .{});
+                std.log.info("Announce Message Sent", .{});
                 const announce_response_msg = socket.receiveTimeout(io, &response_buf, timeout) catch |err| {
-                    std.debug.print("Error Receiving Announce Response:\n{}\n", .{err});
+                    std.log.err("Error Receiving Announce Response:\n{}", .{err});
                     k += 1;
                     return error.NotWaitingForAnnounce;
                 };
-                std.debug.print("Announce Response Received\n", .{});
+                std.log.debug("Announce Response Received", .{});
                 const announce_response = udp.parse_announce_response(allocator, announce_response_msg) catch |err| {
-                    std.debug.print("Error Parsing Announce Response:\n{}\n", .{err});
+                    std.log.err("Error Parsing Announce Response:\n{}", .{err});
                     k += 1;
                     continue;
                 };
-                std.debug.print("got {d} bytes:\n\tAction: {d}\n\tTransaction ID: {d}\n\tConnection ID: {d}\n\tLeechers: {d}\n\tSeeders: {d}\n", .{
+                std.log.info("got {d} bytes:\n\tAction: {d}\n\tTransaction ID: {d}\n\tConnection ID: {d}\n\tLeechers: {d}\n\tSeeders: {d}\n", .{
                     announce_response_msg.data.len,
                     announce_response.action,
                     announce_response.transaction_id,

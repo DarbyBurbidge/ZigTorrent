@@ -13,11 +13,11 @@ pub fn buildResponseStruct(allocator: std.mem.Allocator, buf: []u8) !TrackerResp
     const tree = try bencode.ValueTree.parse(buf, allocator);
     if (bencode.mapLookup(tree.root.Map, "interval")) |t_interval| {
         interval = @intCast(t_interval.Integer);
-        std.debug.print("Interval\n", .{});
+        std.log.debug("Interval", .{});
     }
     if (bencode.mapLookup(tree.root.Map, "peers")) |t_peers| {
         const num_peers = t_peers.String.len / 6;
-        std.debug.print("Peers: {}\n", .{num_peers});
+        std.log.debug("Peers: {}\n", .{num_peers});
         for (0..num_peers) |i| {
             const peer_idx = i * 6;
             const ip = t_peers.String[peer_idx..(peer_idx + 4)];
@@ -26,7 +26,7 @@ pub fn buildResponseStruct(allocator: std.mem.Allocator, buf: []u8) !TrackerResp
                 .bytes = @bitCast(std.mem.readInt(u32, ip[0..4], .big)),
                 .port = std.mem.readInt(u16, port[0..2], .big),
             };
-            std.debug.print("\tIp: {d}.{d}.{d}.{d:<4}\tPort: {d}\n", .{peer.bytes[0], peer.bytes[1], peer.bytes[2], peer.bytes[3], peer.port});
+            std.log.debug("\tIp: {d}.{d}.{d}.{d:<4}\tPort: {d}\n", .{peer.bytes[0], peer.bytes[1], peer.bytes[2], peer.bytes[3], peer.port});
             try peers.append(allocator, std.Io.net.IpAddress{ .ip4 = peer });
         }
     }

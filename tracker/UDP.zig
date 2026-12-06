@@ -19,10 +19,6 @@ pub fn create_connect_request(io: std.Io) ConnectRequest {
 }
 
 pub fn parse_connect_response(msg: std.Io.net.IncomingMessage) ConnectResponse {
-    for (msg.data[8..16]) |byte| {
-        std.debug.print("{b:0>8} ", .{byte});
-    }
-    std.debug.print("\n", .{});
     return ConnectResponse{
         .action = std.mem.readInt(u32, msg.data[0..4], .big),
         .transaction_id = std.mem.readInt(u32, msg.data[4..8], .big),
@@ -55,7 +51,7 @@ pub fn parse_announce_response(allocator: std.mem.Allocator, msg: std.Io.net.Inc
             .bytes = @bitCast(ip),
             .port = port,
         };
-        std.debug.print("Peer:\n\tIp: {s}, Port: {d}\n", .{peer.bytes, peer.port});
+        std.log.debug("Peer:\n\tIp: {s}, Port: {d}", .{peer.bytes, peer.port});
         try peers.append(allocator, std.Io.net.IpAddress{
             .ip4 = peer,
         });
