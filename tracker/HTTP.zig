@@ -37,6 +37,7 @@ fn freeResponse(allocator: std.mem.Allocator, t_response: TrackerResponse) void 
     allocator.free(t_response.peers);
 }
 
+// TODO: use std.Uri and format to produce corrent string
 pub fn createRequestSlice(allocator: std.mem.Allocator, host: []const u8, params: TrackerQuery) ![]u8 {
     const query = try std.fmt.allocPrint(allocator, "?info_hash={s}&peer_id={s}&port={}&uploaded={}&downloaded={}&compact={}&left={}", .{ params.info_hash, params.peer_id, params.port, params.uploaded, params.downloaded, params.compact, params.left });
     defer allocator.free(query);

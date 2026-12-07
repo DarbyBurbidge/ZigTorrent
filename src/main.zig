@@ -74,11 +74,12 @@ pub fn main(init: std.process.Init) !void {
     // while (true)
     {
         // iterate through all f_mgrs and process connections (dl/ul files)
+        const slots: []ConnectOutcome = try allocator.alloc(ConnectOutcome, managed_files.items.len);
+        defer allocator.free(slots);
+        var select: std.Io.Select(ConnectOutcome) = .init(io, slots);
         for (managed_files.items) |*f_mgr| {
             if (f_mgr.get_peer_count() == 0) {
-                f_mgr.beginTorrent() catch |err| {
-                    std.log.err("{}", .{err});
-                };
+                select.async(.complete, FileManager.beginTorrent, .{f_mgr});
             }
 
 
@@ -88,6 +89,13 @@ pub fn main(init: std.process.Init) !void {
                 index = 0;
             }
         }
+        const connect_outcome = select.await() catch |err| ConnectOutcome{
+           .complete = err, 
+        };
+        std.log.err("{!}", .{connect_outcome.complete});
     }
 }
 
+const ConnectOutcome = union(enum) {
+    complete: anyerror!void
+};
