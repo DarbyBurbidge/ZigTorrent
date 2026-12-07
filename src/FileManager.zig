@@ -49,23 +49,37 @@ pub fn generate_peer_id(io: std.Io) ![HASH_LEN]u8 {
 }
 
 
+const TrackerOutcome = union(enum) {
+    complete: anyerror!Tracker.TrackerResponse,
+};
+
+
 pub fn beginTorrent(self: *@This()) !void {
     var responses: std.ArrayList(Tracker.TrackerResponse) = .empty;
 
+    // contact trackers
+    const slots: []TrackerOutcome = try self.allocator.alloc(TrackerOutcome, self.t_file.announce.items.len);
+    defer self.allocator.free(slots);
+    var select: std.Io.Select(TrackerOutcome) = .init(self.io, slots);
     for (self.t_file.announce.items) |u_announce| {
-        const tracker_response = Tracker.contactTracker(
+        select.async(.complete, Tracker.contactTracker, .{
             self.allocator,
             self.io,
             u_announce,
             self.peer_id,
             self.t_file.info_hash,
             self.t_file.total_length
-        ) catch |err| {
-            std.log.err("Error Contacting Tracker: {}", .{err});
-            continue;
-        };
-        try responses.append(self.allocator, tracker_response);
+        });
     }
+    const outcome = select.await() catch |err| TrackerOutcome{
+        .complete = err,
+    };
+    if (outcome.complete) |tracker_response| {
+        try responses.append(self.allocator, tracker_response);
+    } else |err| {
+        std.log.err("Error Contacting Tracker: {}", .{err});
+    }
+    select.cancelDiscard();
     std.log.debug("Responses:", .{});
     for (responses.items) |u_response| {
         std.log.debug("\tInterval: {d}, Peers: {d}", .{ u_response.interval, u_response.peers.items.len });

@@ -25,43 +25,62 @@ const stdout = std.io.getStdOut();
 
 
 pub fn contactTracker(allocator: std.mem.Allocator, io: std.Io, tracker_uri: []const u8, peer_id: [HASH_LEN]u8, info_hash: [HASH_LEN]u8, length: u64) !TrackerResponse {
-        if (containsHTTP(tracker_uri)) {
-            std.log.info("Contacting Tracker via HTTP", .{});
-            return contactTrackerHTTP(
-                allocator,
-                io,
-                tracker_uri,
-                peer_id,
-                info_hash,
-                length
-            );
-        }
-        if (containsUDP(tracker_uri)) {
-            std.log.info("Contacting Tracker via UDP", .{});
-            return contactTrackerUDP(
-                allocator,
-                io,
-                tracker_uri,
-                peer_id,
-                info_hash,
-                0,
-                length,
-                0,
-                6881
-            );
-        }
-        if (containsWSS(tracker_uri)) {
-            std.log.info("Contacting Tracker via WSS", .{});
-            return contactTrackerWSS(
-                allocator,
-                io,
-                tracker_uri,
-                peer_id,
-                info_hash,
-                length
-            );
-        }
-    return error.UnableToGetPeerList;
+    const timeout_s: u32 = 15 * std.math.pow(u32, 2, 8);
+    const timeout: std.Io.Timeout = .{
+        .duration = .{
+            .clock = .awake,
+            .raw = .fromSeconds(timeout_s),
+        },
+    };
+    if (containsHTTP(tracker_uri)) {
+        std.log.info("Contacting Tracker via HTTP", .{});
+        return contactTrackerHTTP(
+            allocator,
+            io,
+            tracker_uri,
+            peer_id,
+            info_hash,
+            length
+        ) catch |err| {
+            std.log.err("{}", .{err});
+            try timeout.sleep(io);
+            return error.Unreachable;
+        };
+    }
+    if (containsUDP(tracker_uri)) {
+        std.log.info("Contacting Tracker via UDP", .{});
+        return contactTrackerUDP(
+            allocator,
+            io,
+            tracker_uri,
+            peer_id,
+            info_hash,
+            0,
+            length,
+            0,
+            6881
+        ) catch |err| {
+            std.log.err("{}", .{err});
+            try timeout.sleep(io);
+            return error.Unreachable;
+        };
+    }
+    if (containsWSS(tracker_uri)) {
+        std.log.info("Contacting Tracker via WSS", .{});
+        return contactTrackerWSS(
+            allocator,
+            io,
+            tracker_uri,
+            peer_id,
+            info_hash,
+            length
+        ) catch |err| {
+            std.log.err("{}", .{err});
+            try timeout.sleep(io);
+            return error.Unreachable;
+        };
+    }
+    return error.Unreachable;
 }
 
 pub fn contactTrackerHTTP(allocator: std.mem.Allocator, io: std.Io, url: []const u8, peer_id: [HASH_LEN]u8, info_hash: [HASH_LEN]u8, length: u64) !TrackerResponse {
@@ -117,33 +136,44 @@ pub fn contactTrackerUDP(allocator: std.mem.Allocator, io: std.Io, url: []const 
 
     // connect
     std.log.debug("Connecting to Address: {}", .{addr});
-    var k: u32 = 1;
+    var k: u32 = 0;
     var connection_state: udp.ConnectionState = .connect;
     var connection_id: u64 = 0;
     // TODO: Timeout escalation currently not implemented exits w/ error NotWaitingForX instead
     // waiting on async for slow connection culling
     while (k < 8) {
-        const timeout_s: u32 = 15 * std.math.pow(u32, 2, k);
-        const timeout: std.Io.Timeout = .{
+        if (k > 0) {
+            const backoff_s: u32 = 15 * std.math.pow(u32, 2, k);
+            const backoff_timeout: std.Io.Timeout = .{
+                .duration = .{
+                    .clock = .awake,
+                    .raw = .fromSeconds(backoff_s),
+                },
+            };
+            try backoff_timeout.sleep(io);
+        }
+        const response_s: u32 = 15;
+        const response_timeout: std.Io.Timeout = .{
             .duration = .{
                 .clock = .awake,
-                .raw = .fromSeconds(timeout_s),
+                .raw = .fromSeconds(response_s),
             },
         };
+
         var response_buf: [MAX_BUF_SIZE]u8 = undefined;
         switch (connection_state) {
             .connect => {
                 const connect_struct = udp.create_connect_request(io);
-                socket.sendTimeout(io, &addr, &std.mem.toBytes(connect_struct), timeout) catch |err| {
+                socket.sendTimeout(io, &addr, &std.mem.toBytes(connect_struct), response_timeout) catch |err| {
                     std.log.err("Error Sending Connect Request: {}", .{err});
                     k += 1;
                     continue;
                 };
                 std.log.info("Connection Message Sent", .{});
-                const connect_response_msg = socket.receiveTimeout(io, &response_buf, timeout) catch |err| {
+                const connect_response_msg = socket.receiveTimeout(io, &response_buf, response_timeout) catch |err| {
                     std.log.err("Error Receiving Connect Response: {}", .{err});
                     k += 1;
-                    return error.NotWaitingForConnect;
+                    continue;
                 };
                 std.log.info("Connection Response Received", .{});
                 const connect_response = udp.parse_connect_response(connect_response_msg);
@@ -164,16 +194,16 @@ pub fn contactTrackerUDP(allocator: std.mem.Allocator, io: std.Io, url: []const 
                     listen_port
                 );
                 std.log.debug("Announce: {any}", .{announce_request});
-                socket.sendTimeout(io, &addr, &std.mem.toBytes(announce_request), timeout) catch |err| {
+                socket.sendTimeout(io, &addr, &std.mem.toBytes(announce_request), response_timeout) catch |err| {
                     std.log.err("Error Sending Announce Request:\n{}", .{err});
                     k += 1;
                     continue;
                 };
                 std.log.info("Announce Message Sent", .{});
-                const announce_response_msg = socket.receiveTimeout(io, &response_buf, timeout) catch |err| {
+                const announce_response_msg = socket.receiveTimeout(io, &response_buf, response_timeout) catch |err| {
                     std.log.err("Error Receiving Announce Response:\n{}", .{err});
                     k += 1;
-                    return error.NotWaitingForAnnounce;
+                    continue;
                 };
                 std.log.debug("Announce Response Received", .{});
                 const announce_response = udp.parse_announce_response(allocator, announce_response_msg) catch |err| {

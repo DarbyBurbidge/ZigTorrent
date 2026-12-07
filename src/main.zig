@@ -10,9 +10,9 @@ const os = std.os;
 
 var filename: ?[]const u8 = undefined;
 pub fn main(init: std.process.Init) !void {
-    const io = init.io;
     var gpa = std.heap.DebugAllocator(.{}){};
     const allocator = gpa.allocator();
+    const io = init.io;
     var managed_files: std.ArrayList(FileManager) = .empty;
 
     var cwd: [MAX_PATH]u8 = @splat(0);
@@ -74,19 +74,19 @@ pub fn main(init: std.process.Init) !void {
     // while (true)
     {
         // iterate through all f_mgrs and process connections (dl/ul files)
-        var f_mgr = managed_files.items[index];
-        
-        if (f_mgr.get_peer_count() == 0) {
-            f_mgr.beginTorrent() catch |err| {
-                std.log.err("{}", .{err});
-            };
-        }
+        for (managed_files.items) |*f_mgr| {
+            if (f_mgr.get_peer_count() == 0) {
+                f_mgr.beginTorrent() catch |err| {
+                    std.log.err("{}", .{err});
+                };
+            }
 
 
-        if (index < managed_files.items.len - 1) {
-            index += 1;
-        } else {
-            index = 0;
+            if (index < managed_files.items.len - 1) {
+                index += 1;
+            } else {
+                index = 0;
+            }
         }
     }
 }
