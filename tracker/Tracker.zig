@@ -139,9 +139,21 @@ pub fn contactTrackerUDP(allocator: std.mem.Allocator, io: std.Io, url: []const 
     var k: u32 = 0;
     var connection_state: udp.ConnectionState = .connect;
     var connection_id: u64 = 0;
-    // TODO: Timeout escalation currently not implemented exits w/ error NotWaitingForX instead
-    // waiting on async for slow connection culling
+    const connect_s: u32 = 120;
+    const connect_timeout: std.Io.Timeout = .{
+        .duration = .{
+            .clock = .awake,
+            .raw = .fromSeconds(connect_s),
+        },
+    };
+    var connection_start: ?std.Io.Timestamp = null;
     while (k < 8) {
+        if (connection_start) |start_time| {
+            if (std.Io.Clock.now(.awake, io).toNanoseconds() > start_time.addDuration(connect_timeout.duration.raw).toNanoseconds()) {
+                connection_state = .connect;
+                connection_start = null;
+            }
+        }
         if (k > 0) {
             const backoff_s: u32 = 15 * std.math.pow(u32, 2, k);
             const backoff_timeout: std.Io.Timeout = .{
@@ -179,6 +191,7 @@ pub fn contactTrackerUDP(allocator: std.mem.Allocator, io: std.Io, url: []const 
                 const connect_response = udp.parse_connect_response(connect_response_msg);
                 std.log.debug("got {d} bytes:\n\tAction: {d}\n\tTransaction ID: {d}\n\tConnection ID: {d}\n", .{ connect_response_msg.data.len, connect_response.action, connect_response.transaction_id, connect_response.connection_id });
                 connection_id = connect_response.connection_id;
+                connection_start = std.Io.Clock.now(.awake, io);
                 connection_state = .announce;
                 continue;
             },
@@ -195,19 +208,19 @@ pub fn contactTrackerUDP(allocator: std.mem.Allocator, io: std.Io, url: []const 
                 );
                 std.log.debug("Announce: {any}", .{announce_request});
                 socket.sendTimeout(io, &addr, &std.mem.toBytes(announce_request), response_timeout) catch |err| {
-                    std.log.err("Error Sending Announce Request:\n{}", .{err});
+                    std.log.err("Error Sending Announce Request: {}", .{err});
                     k += 1;
                     continue;
                 };
                 std.log.info("Announce Message Sent", .{});
                 const announce_response_msg = socket.receiveTimeout(io, &response_buf, response_timeout) catch |err| {
-                    std.log.err("Error Receiving Announce Response:\n{}", .{err});
+                    std.log.err("Error Receiving Announce Response: {}", .{err});
                     k += 1;
                     continue;
                 };
                 std.log.debug("Announce Response Received", .{});
                 const announce_response = udp.parse_announce_response(allocator, announce_response_msg) catch |err| {
-                    std.log.err("Error Parsing Announce Response:\n{}", .{err});
+                    std.log.err("Error Parsing Announce Response: {}", .{err});
                     k += 1;
                     continue;
                 };
